@@ -27,3 +27,5 @@ Thumbs.db
 # Playwright
 playwright-report/
 test-results/
+# TypeScript cache
+*.tsbuildinfo
