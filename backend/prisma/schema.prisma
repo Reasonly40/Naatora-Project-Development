@@ -1,0 +1,191 @@
+// ============================================================================
+// Naatora — Prisma schema (MVP v1)
+// Dokumen acuan: SRS v1.0, Use Case & Business Process v1.0
+// Prisma 7: URL database TIDAK ditulis di sini, tetapi di prisma.config.ts
+// ============================================================================
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS
+// ----------------------------------------------------------------------------
+
+enum SystemRole {
+  USER
+  ADMIN
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum ProjectRole {
+  OWNER
+  MANAGER
+  MEMBER
+  VIEWER
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  DONE
+  CANCELLED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// ----------------------------------------------------------------------------
+// USER & AUTH
+// ----------------------------------------------------------------------------
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  name         String     @db.VarChar(100)
+  email        String     @unique @db.VarChar(255) // disimpan lowercase oleh service
+  passwordHash String     @map("password_hash")
+  systemRole   SystemRole @default(USER) @map("system_role")
+  isActive     Boolean    @default(true) @map("is_active")
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens    RefreshToken[]
+  createdProjects  Project[]       @relation("ProjectCreator")
+  memberships      ProjectMember[]
+  createdTasks     Task[]          @relation("TaskCreator")
+  taskAssignments  TaskAssignee[]  @relation("AssigneeUser")
+  assignmentsGiven TaskAssignee[]  @relation("AssigneeGiver")
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") // hash SHA-256, token asli tidak disimpan
+  familyId  String    @map("family_id") @db.Uuid // satu rantai rotasi token
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// ----------------------------------------------------------------------------
+// PROJECT & MEMBERSHIP
+// ----------------------------------------------------------------------------
+
+model Project {
+  id                  String         @id @default(uuid()) @db.Uuid
+  createdById         String         @map("created_by_id") @db.Uuid
+  name                String         @db.VarChar(150)
+  description         String?
+  status              ProjectStatus  @default(PLANNING)
+  statusBeforeArchive ProjectStatus? @map("status_before_archive") // untuk restore
+  startDate           DateTime?      @map("start_date") @db.Date
+  targetEndDate       DateTime?      @map("target_end_date") @db.Date
+  archivedAt          DateTime?      @map("archived_at") @db.Timestamptz(3)
+  archivedById        String?        @map("archived_by_id") @db.Uuid
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User            @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  members   ProjectMember[]
+  tasks     Task[]
+
+  @@index([status])
+  @@index([createdById])
+  @@map("projects")
+}
+
+model ProjectMember {
+  id        String           @id @default(uuid()) @db.Uuid
+  projectId String           @map("project_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  role      ProjectRole
+  status    MembershipStatus @default(ACTIVE)
+  joinedAt  DateTime         @default(now()) @map("joined_at") @db.Timestamptz(3)
+  leftAt    DateTime?        @map("left_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  // BR: kombinasi project_id + user_id harus unik. Bergabung kembali = aktifkan baris lama.
+  @@unique([projectId, userId])
+  @@index([userId, status])
+  @@index([projectId, role, status])
+  @@map("project_members")
+}
+
+// ----------------------------------------------------------------------------
+// TASK & ASSIGNMENT
+// ----------------------------------------------------------------------------
+
+model Task {
+  id          String       @id @default(uuid()) @db.Uuid
+  projectId   String       @map("project_id") @db.Uuid
+  createdById String       @map("created_by_id") @db.Uuid
+  title       String       @db.VarChar(200)
+  description String?
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  startDate   DateTime?    @map("start_date") @db.Date
+  dueDate     DateTime?    @map("due_date") @db.Date
+  completedAt DateTime?    @map("completed_at") @db.Timestamptz(3)
+  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz(3) // soft delete
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User           @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignees TaskAssignee[]
+
+  @@index([projectId, status])
+  @@index([projectId, dueDate])
+  @@index([projectId, deletedAt])
+  @@map("tasks")
+}
+
+model TaskAssignee {
+  taskId       String    @map("task_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  assignedById String    @map("assigned_by_id") @db.Uuid
+  assignedAt   DateTime  @default(now()) @map("assigned_at") @db.Timestamptz(3)
+  unassignedAt DateTime? @map("unassigned_at") @db.Timestamptz(3) // null = masih aktif
+
+  task       Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user       User @relation("AssigneeUser", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy User @relation("AssigneeGiver", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@id([taskId, userId])
+  @@index([userId, unassignedAt])
+  @@map("task_assignees")
+}
