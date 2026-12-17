@@ -1,5 +1,14 @@
 import { plainToInstance } from 'class-transformer';
-import { IsIn, IsInt, IsNotEmpty, IsString, Max, Min, validateSync } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+  validateSync,
+} from 'class-validator';
 
 export class EnvironmentVariables {
   @IsIn(['development', 'test', 'production'])
@@ -21,6 +30,22 @@ export class EnvironmentVariables {
   @IsString()
   @IsNotEmpty()
   DATABASE_URL: string;
+
+  // Kunci penandatangan access token. Minimal 32 karakter, acak, dan rahasia.
+  @IsString()
+  @MinLength(32, { message: 'JWT_ACCESS_SECRET minimal 32 karakter' })
+  JWT_ACCESS_SECRET: string;
+
+  // Masa berlaku access token (detik). Default 15 menit.
+  @IsInt()
+  @Min(60)
+  ACCESS_TOKEN_TTL_SECONDS: number = 900;
+
+  // Masa berlaku refresh token (hari). Default 7 hari.
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  REFRESH_TOKEN_TTL_DAYS: number = 7;
 }
 
 /** Dipanggil ConfigModule saat startup. Aplikasi gagal jalan jika .env tidak valid. */
