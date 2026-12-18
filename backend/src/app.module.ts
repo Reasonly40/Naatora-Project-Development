@@ -1,5 +1,5 @@
-import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { Logger, Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
@@ -10,18 +10,31 @@ import { validateEnv } from './config/env.validation';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { ProjectsModule } from './projects/projects.module';
+import { TasksModule } from './tasks/tasks.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
-    // Batas bawaan untuk semua endpoint: 100 permintaan per menit per IP.
+    // Batas bawaan untuk semua endpoint: 300 permintaan per menit per IP.
     // Endpoint sensitif (login, register) punya batas lebih ketat lewat @Throttle().
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
+    // RATE_LIMIT_DISABLED=true mematikan semua batas, HANYA di luar production (untuk menjalankan skrip uji berturut-turut).
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const disabled =
+          config.get<string>('RATE_LIMIT_DISABLED') === 'true' && config.get<string>('NODE_ENV') !== 'production';
+        if (disabled) {
+          new Logger('Throttler').warn('RATE_LIMIT_DISABLED=true: batas laju dimatikan (hanya untuk pengembangan)');
+        }
+        return { throttlers: [{ name: 'default', ttl: 60_000, limit: 300 }], skipIf: () => disabled };
+      },
+    }),
     PrismaModule,
     AuthModule,
     UsersModule,
     ProjectsModule,
+    TasksModule,
     HealthModule,
   ],
   providers: [

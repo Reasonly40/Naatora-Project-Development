@@ -76,6 +76,12 @@ let MembersService = class MembersService {
                     activeOwnerCount: await this.countActiveOwners(tx, projectId),
                 });
             }
+            if (dto.role === enums_1.ProjectRole.VIEWER) {
+                const activeTasks = (await this.findOpenAssignedTaskIds(tx, projectId, target.userId)).length;
+                if (activeTasks > 0) {
+                    throw new business_exception_1.BusinessException('MEMBER_HAS_ACTIVE_TASKS', `Member still has ${activeTasks} unfinished task(s) assigned. Reassign them before making the member a Viewer`, 422, { activeTasks });
+                }
+            }
             const updated = await tx.projectMember.update({
                 where: { id: target.id },
                 data: { role: dto.role },
@@ -84,12 +90,12 @@ let MembersService = class MembersService {
             return (0, member_mapper_1.toMemberResponse)(updated);
         });
     }
-    async remove(projectId, actorRole, targetUserId) {
+    async remove(projectId, actorRole, actorUserId, targetUserId, reassignTo) {
         await this.prisma.$transaction(async (tx) => {
             await (0, project_lock_1.lockProject)(tx, projectId);
             const target = await this.findActiveMember(tx, projectId, targetUserId);
             (0, member_policy_1.assertCanRemoveMember)(actorRole, target.role);
-            await this.deactivate(tx, projectId, target);
+            await this.deactivate(tx, projectId, target, { reassignTo, actorUserId });
         });
     }
     async leave(projectId, userId) {
@@ -99,7 +105,7 @@ let MembersService = class MembersService {
             await this.deactivate(tx, projectId, self);
         });
     }
-    async deactivate(tx, projectId, target) {
+    async deactivate(tx, projectId, target, reassign) {
         if (target.role === enums_1.ProjectRole.OWNER) {
             (0, member_policy_1.assertNotLastOwner)({
                 targetRole: target.role,
@@ -107,20 +113,65 @@ let MembersService = class MembersService {
                 activeOwnerCount: await this.countActiveOwners(tx, projectId),
             });
         }
-        const activeTasks = await tx.taskAssignee.count({
-            where: {
-                userId: target.userId,
-                unassignedAt: null,
-                task: { projectId, deletedAt: null, status: { in: project_policy_1.OPEN_TASK_STATUSES } },
-            },
-        });
-        if (activeTasks > 0) {
-            throw new business_exception_1.BusinessException('MEMBER_HAS_ACTIVE_TASKS', `Member still has ${activeTasks} unfinished task(s) assigned. Reassign them first`, 422, { activeTasks });
+        const openTaskIds = await this.findOpenAssignedTaskIds(tx, projectId, target.userId);
+        if (openTaskIds.length > 0) {
+            if (!reassign?.reassignTo) {
+                throw new business_exception_1.BusinessException('MEMBER_HAS_ACTIVE_TASKS', `Member still has ${openTaskIds.length} unfinished task(s) assigned. Reassign them first`, 422, { activeTasks: openTaskIds.length });
+            }
+            await this.moveAssignments(tx, projectId, openTaskIds, target.userId, reassign.reassignTo, reassign.actorUserId);
         }
         await tx.projectMember.update({
             where: { id: target.id },
             data: { status: 'INACTIVE', leftAt: new Date() },
         });
+    }
+    async findOpenAssignedTaskIds(tx, projectId, userId) {
+        const rows = await tx.taskAssignee.findMany({
+            where: {
+                userId,
+                unassignedAt: null,
+                task: { projectId, deletedAt: null, status: { in: project_policy_1.OPEN_TASK_STATUSES } },
+            },
+            select: { taskId: true },
+        });
+        return rows.map((r) => r.taskId);
+    }
+    async moveAssignments(tx, projectId, taskIds, fromUserId, toUserId, byUserId) {
+        if (toUserId === fromUserId) {
+            throw new business_exception_1.BusinessException('ASSIGNEE_NOT_MEMBER', 'reassignTo must be a different member', 422);
+        }
+        const receiver = await tx.projectMember.findUnique({
+            where: { projectId_userId: { projectId, userId: toUserId } },
+            select: { role: true, status: true },
+        });
+        if (!receiver || receiver.status !== 'ACTIVE') {
+            throw new business_exception_1.BusinessException('ASSIGNEE_NOT_MEMBER', 'reassignTo must be an active member of the project', 422);
+        }
+        if (receiver.role === enums_1.ProjectRole.VIEWER) {
+            throw new business_exception_1.BusinessException('ASSIGNEE_NOT_MEMBER', 'Viewers cannot be assigned to tasks', 422);
+        }
+        const now = new Date();
+        await tx.taskAssignee.updateMany({
+            where: { taskId: { in: taskIds }, userId: fromUserId, unassignedAt: null },
+            data: { unassignedAt: now },
+        });
+        const existing = await tx.taskAssignee.findMany({
+            where: { taskId: { in: taskIds }, userId: toUserId },
+            select: { taskId: true, unassignedAt: true },
+        });
+        const existingByTask = new Map(existing.map((r) => [r.taskId, r]));
+        for (const taskId of taskIds) {
+            const row = existingByTask.get(taskId);
+            if (!row) {
+                await tx.taskAssignee.create({ data: { taskId, userId: toUserId, assignedById: byUserId } });
+            }
+            else if (row.unassignedAt !== null) {
+                await tx.taskAssignee.update({
+                    where: { taskId_userId: { taskId, userId: toUserId } },
+                    data: { unassignedAt: null, assignedAt: now, assignedById: byUserId },
+                });
+            }
+        }
     }
     async findActiveMember(tx, projectId, userId) {
         const member = await tx.projectMember.findUnique({

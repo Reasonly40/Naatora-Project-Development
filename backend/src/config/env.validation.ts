@@ -46,6 +46,11 @@ export class EnvironmentVariables {
   @Min(1)
   @Max(90)
   REFRESH_TOKEN_TTL_DAYS: number = 7;
+
+  // 'true' mematikan batas laju (rate limit). Diabaikan di production. Ditulis sebagai teks,
+  // karena "false" dari .env akan terbaca sebagai true jika dikonversi otomatis menjadi boolean.
+  @IsIn(['true', 'false'])
+  RATE_LIMIT_DISABLED: string = 'false';
 }
 
 /** Dipanggil ConfigModule saat startup. Aplikasi gagal jalan jika .env tidak valid. */

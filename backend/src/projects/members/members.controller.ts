@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { AuthUser } from '../../auth/auth.types';
@@ -15,6 +15,7 @@ import {
 } from '../access/project-access.decorators';
 import { ProjectAccessGuard } from '../access/project-access.guard';
 import { AddMemberDto } from './dto/add-member.dto';
+import { RemoveMemberQueryDto } from './dto/remove-member-query.dto';
 import { UpdateMemberRoleDto } from './dto/update-member-role.dto';
 import { MembersService } from './members.service';
 
@@ -61,14 +62,18 @@ export class MembersController {
   @Delete('members/:userId')
   @HttpCode(200)
   @ProjectRoles(...MANAGEMENT_ROLES)
-  @ApiOperation({ summary: 'Keluarkan anggota (Owner; Manager untuk non-Owner)' })
+  @ApiOperation({
+    summary: 'Keluarkan anggota (Owner; Manager untuk non-Owner). Tugas belum selesai wajib dipindahkan lewat reassignTo',
+  })
   @ResponseMessage('Member removed successfully')
   async remove(
     @Param('projectId') projectId: string,
     @Param('userId', ParseUUIDPipe) userId: string,
+    @Query() query: RemoveMemberQueryDto,
+    @CurrentUser() user: AuthUser,
     @CurrentProjectAccess() access: ProjectAccessInfo,
   ) {
-    await this.members.remove(projectId, access.role, userId);
+    await this.members.remove(projectId, access.role, user.id, userId, query.reassignTo);
     return null;
   }
 

@@ -21,6 +21,7 @@ const response_message_decorator_1 = require("../../common/decorators/response-m
 const project_access_decorators_1 = require("../access/project-access.decorators");
 const project_access_guard_1 = require("../access/project-access.guard");
 const add_member_dto_1 = require("./dto/add-member.dto");
+const remove_member_query_dto_1 = require("./dto/remove-member-query.dto");
 const update_member_role_dto_1 = require("./dto/update-member-role.dto");
 const members_service_1 = require("./members.service");
 let MembersController = class MembersController {
@@ -37,8 +38,8 @@ let MembersController = class MembersController {
     changeRole(projectId, userId, dto) {
         return this.members.changeRole(projectId, userId, dto);
     }
-    async remove(projectId, userId, access) {
-        await this.members.remove(projectId, access.role, userId);
+    async remove(projectId, userId, query, user, access) {
+        await this.members.remove(projectId, access.role, user.id, userId, query.reassignTo);
         return null;
     }
     async leave(projectId, user) {
@@ -86,13 +87,17 @@ __decorate([
     (0, common_1.Delete)('members/:userId'),
     (0, common_1.HttpCode)(200),
     (0, project_access_decorators_1.ProjectRoles)(...project_access_decorators_1.MANAGEMENT_ROLES),
-    (0, swagger_1.ApiOperation)({ summary: 'Keluarkan anggota (Owner; Manager untuk non-Owner)' }),
+    (0, swagger_1.ApiOperation)({
+        summary: 'Keluarkan anggota (Owner; Manager untuk non-Owner). Tugas belum selesai wajib dipindahkan lewat reassignTo',
+    }),
     (0, response_message_decorator_1.ResponseMessage)('Member removed successfully'),
     __param(0, (0, common_1.Param)('projectId')),
     __param(1, (0, common_1.Param)('userId', common_1.ParseUUIDPipe)),
-    __param(2, (0, project_access_decorators_1.CurrentProjectAccess)()),
+    __param(2, (0, common_1.Query)()),
+    __param(3, (0, current_user_decorator_1.CurrentUser)()),
+    __param(4, (0, project_access_decorators_1.CurrentProjectAccess)()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, Object]),
+    __metadata("design:paramtypes", [String, String, remove_member_query_dto_1.RemoveMemberQueryDto, Object, Object]),
     __metadata("design:returntype", Promise)
 ], MembersController.prototype, "remove", null);
 __decorate([

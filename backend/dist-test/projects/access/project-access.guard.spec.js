@@ -20,6 +20,7 @@ const business_exception_1 = require("../../common/exceptions/business.exception
 const project_access_decorators_1 = require("./project-access.decorators");
 const project_access_guard_1 = require("./project-access.guard");
 const PROJECT_ID = '11111111-1111-4111-8111-111111111111';
+const TASK_ID = '22222222-2222-4222-8222-222222222222';
 class FakeController {
     read() { }
     manage() { }
@@ -45,8 +46,11 @@ __decorate([
     __metadata("design:paramtypes", []),
     __metadata("design:returntype", void 0)
 ], FakeController.prototype, "restore", null);
-function build(membership) {
-    const prisma = { projectMember: { findFirst: async () => membership } };
+function build(membership, task = null) {
+    const prisma = {
+        projectMember: { findFirst: async () => membership },
+        task: { findUnique: async () => task },
+    };
     return new project_access_guard_1.ProjectAccessGuard(new core_1.Reflector(), prisma);
 }
 function context(handler, opts) {
@@ -108,6 +112,42 @@ const member = (role, status = 'ACTIVE') => ({ role, project: { status } });
     (0, node_test_1.it)('tanpa pengguna login di request → 403 (gagal dengan aman)', async () => {
         const { ctx } = context(FakeController.prototype.read, { user: null });
         await strict_1.default.rejects(() => build(member('OWNER')).canActivate(ctx), common_1.ForbiddenException);
+    });
+    (0, node_test_1.describe)('route /tasks/:taskId (proyek dicari dari tugasnya)', () => {
+        const taskParams = { taskId: TASK_ID };
+        (0, node_test_1.it)('anggota proyek pemilik tugas diizinkan, dan projectId diambil dari tugas', async () => {
+            const { ctx, request } = context(FakeController.prototype.read, { params: taskParams });
+            strict_1.default.equal(await build(member('MEMBER'), { projectId: PROJECT_ID }).canActivate(ctx), true);
+            strict_1.default.equal(request.projectAccess.projectId, PROJECT_ID);
+            strict_1.default.equal(request.projectAccess.role, 'MEMBER');
+        });
+        (0, node_test_1.it)('bukan anggota proyek pemilik tugas → 403', async () => {
+            const { ctx } = context(FakeController.prototype.read, { params: taskParams });
+            await strict_1.default.rejects(() => build(null, { projectId: PROJECT_ID }).canActivate(ctx), common_1.ForbiddenException);
+        });
+        (0, node_test_1.it)('tugas tidak ada → 403 (sama seperti non-anggota, tidak membocorkan keberadaan)', async () => {
+            const { ctx } = context(FakeController.prototype.read, { params: taskParams });
+            await strict_1.default.rejects(() => build(member('OWNER'), null).canActivate(ctx), common_1.ForbiddenException);
+        });
+        (0, node_test_1.it)('taskId bukan UUID → 400 tanpa menyentuh database', async () => {
+            let queried = false;
+            const prisma = {
+                projectMember: { findFirst: async () => ((queried = true), null) },
+                task: { findUnique: async () => ((queried = true), null) },
+            };
+            const guard = new project_access_guard_1.ProjectAccessGuard(new core_1.Reflector(), prisma);
+            const { ctx } = context(FakeController.prototype.read, { params: { taskId: 'abc' } });
+            await strict_1.default.rejects(() => guard.canActivate(ctx), (e) => e instanceof business_exception_1.BusinessException && e.getStatus() === 400);
+            strict_1.default.equal(queried, false);
+        });
+        (0, node_test_1.it)('aturan arsip tetap berlaku: tulis pada tugas di proyek arsip → 422', async () => {
+            const { ctx } = context(FakeController.prototype.manage, { method: 'PATCH', params: taskParams });
+            await strict_1.default.rejects(() => build(member('OWNER', 'ARCHIVED'), { projectId: PROJECT_ID }).canActivate(ctx), (e) => e instanceof business_exception_1.BusinessException && e.code === 'PROJECT_ARCHIVED');
+        });
+        (0, node_test_1.it)('role tidak cukup tetap ditolak', async () => {
+            const { ctx } = context(FakeController.prototype.manage, { method: 'PATCH', params: taskParams });
+            await strict_1.default.rejects(() => build(member('MEMBER'), { projectId: PROJECT_ID }).canActivate(ctx), common_1.ForbiddenException);
+        });
     });
 });
 //# sourceMappingURL=project-access.guard.spec.js.map

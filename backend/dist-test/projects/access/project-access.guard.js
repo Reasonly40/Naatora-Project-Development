@@ -27,8 +27,7 @@ let ProjectAccessGuard = class ProjectAccessGuard {
     async canActivate(context) {
         const request = context.switchToHttp().getRequest();
         const params = (request.params ?? {});
-        const projectId = params.projectId;
-        if (!projectId)
+        if (!params.projectId && !params.taskId)
             return true;
         const user = request.user;
         if (!user) {
@@ -38,6 +37,7 @@ let ProjectAccessGuard = class ProjectAccessGuard {
         if (!allowedRoles || allowedRoles.length === 0) {
             throw new common_1.InternalServerErrorException('Route is missing @ProjectRoles()');
         }
+        const projectId = params.projectId ?? (await this.resolveProjectIdFromTask(params.taskId));
         if (!(0, class_validator_1.isUUID)(projectId)) {
             throw new business_exception_1.BusinessException('VALIDATION_ERROR', 'Invalid project id', 400);
         }
@@ -62,6 +62,16 @@ let ProjectAccessGuard = class ProjectAccessGuard {
             projectStatus: membership.project.status,
         };
         return true;
+    }
+    async resolveProjectIdFromTask(taskId) {
+        if (!(0, class_validator_1.isUUID)(taskId)) {
+            throw new business_exception_1.BusinessException('VALIDATION_ERROR', 'Invalid task id', 400);
+        }
+        const task = await this.prisma.task.findUnique({ where: { id: taskId }, select: { projectId: true } });
+        if (!task) {
+            throw new common_1.ForbiddenException('You do not have permission to access this project');
+        }
+        return task.projectId;
     }
 };
 exports.ProjectAccessGuard = ProjectAccessGuard;

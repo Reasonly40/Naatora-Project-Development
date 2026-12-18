@@ -19,6 +19,7 @@ const env_validation_1 = require("./config/env.validation");
 const health_module_1 = require("./health/health.module");
 const prisma_module_1 = require("./prisma/prisma.module");
 const projects_module_1 = require("./projects/projects.module");
+const tasks_module_1 = require("./tasks/tasks.module");
 const users_module_1 = require("./users/users.module");
 let AppModule = class AppModule {
 };
@@ -27,11 +28,21 @@ exports.AppModule = AppModule = __decorate([
     (0, common_1.Module)({
         imports: [
             config_1.ConfigModule.forRoot({ isGlobal: true, validate: env_validation_1.validateEnv }),
-            throttler_1.ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
+            throttler_1.ThrottlerModule.forRootAsync({
+                inject: [config_1.ConfigService],
+                useFactory: (config) => {
+                    const disabled = config.get('RATE_LIMIT_DISABLED') === 'true' && config.get('NODE_ENV') !== 'production';
+                    if (disabled) {
+                        new common_1.Logger('Throttler').warn('RATE_LIMIT_DISABLED=true: batas laju dimatikan (hanya untuk pengembangan)');
+                    }
+                    return { throttlers: [{ name: 'default', ttl: 60_000, limit: 300 }], skipIf: () => disabled };
+                },
+            }),
             prisma_module_1.PrismaModule,
             auth_module_1.AuthModule,
             users_module_1.UsersModule,
             projects_module_1.ProjectsModule,
+            tasks_module_1.TasksModule,
             health_module_1.HealthModule,
         ],
         providers: [

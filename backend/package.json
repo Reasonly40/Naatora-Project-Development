@@ -17,7 +17,8 @@
     "prisma:studio": "prisma studio",
     "test": "tsc -p tsconfig.test.json && node --test --test-reporter=spec \"dist-test/**/*.spec.js\"",
     "smoke": "node scripts/smoke.mjs",
-    "smoke:projects": "node scripts/smoke-projects.mjs"
+    "smoke:projects": "node scripts/smoke-projects.mjs",
+    "smoke:tasks": "node scripts/smoke-tasks.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.5",

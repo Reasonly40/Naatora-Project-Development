@@ -22,6 +22,7 @@ class EnvironmentVariables {
     JWT_ACCESS_SECRET;
     ACCESS_TOKEN_TTL_SECONDS = 900;
     REFRESH_TOKEN_TTL_DAYS = 7;
+    RATE_LIMIT_DISABLED = 'false';
 }
 exports.EnvironmentVariables = EnvironmentVariables;
 __decorate([
@@ -65,6 +66,10 @@ __decorate([
     (0, class_validator_1.Max)(90),
     __metadata("design:type", Number)
 ], EnvironmentVariables.prototype, "REFRESH_TOKEN_TTL_DAYS", void 0);
+__decorate([
+    (0, class_validator_1.IsIn)(['true', 'false']),
+    __metadata("design:type", String)
+], EnvironmentVariables.prototype, "RATE_LIMIT_DISABLED", void 0);
 function validateEnv(config) {
     const validated = (0, class_transformer_1.plainToInstance)(EnvironmentVariables, config, {
         enableImplicitConversion: true,

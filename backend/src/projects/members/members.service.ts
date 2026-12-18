@@ -80,6 +80,19 @@ export class MembersService {
         });
       }
 
+      // Viewer tidak bisa mengerjakan tugas, jadi tidak boleh masih memegang tugas yang belum selesai.
+      if (dto.role === ProjectRole.VIEWER) {
+        const activeTasks = (await this.findOpenAssignedTaskIds(tx, projectId, target.userId)).length;
+        if (activeTasks > 0) {
+          throw new BusinessException(
+            'MEMBER_HAS_ACTIVE_TASKS',
+            `Member still has ${activeTasks} unfinished task(s) assigned. Reassign them before making the member a Viewer`,
+            422,
+            { activeTasks },
+          );
+        }
+      }
+
       const updated = await tx.projectMember.update({
         where: { id: target.id },
         data: { role: dto.role },
@@ -90,12 +103,13 @@ export class MembersService {
   }
 
   // UC-011: keluarkan anggota (Owner, atau Manager untuk non-Owner).
-  async remove(projectId: string, actorRole: ProjectRole, targetUserId: string) {
+  // reassignTo (opsional): anggota yang menerima tugas-tugas belum selesai milik target.
+  async remove(projectId: string, actorRole: ProjectRole, actorUserId: string, targetUserId: string, reassignTo?: string) {
     await this.prisma.$transaction(async (tx) => {
       await lockProject(tx, projectId);
       const target = await this.findActiveMember(tx, projectId, targetUserId);
       assertCanRemoveMember(actorRole, target.role);
-      await this.deactivate(tx, projectId, target);
+      await this.deactivate(tx, projectId, target, { reassignTo, actorUserId });
     });
   }
 
@@ -113,6 +127,7 @@ export class MembersService {
     tx: Prisma.TransactionClient,
     projectId: string,
     target: { id: string; userId: string; role: ProjectRole },
+    reassign?: { reassignTo?: string; actorUserId: string },
   ) {
     if (target.role === ProjectRole.OWNER) {
       assertNotLastOwner({
@@ -122,26 +137,83 @@ export class MembersService {
       });
     }
 
-    const activeTasks = await tx.taskAssignee.count({
-      where: {
-        userId: target.userId,
-        unassignedAt: null,
-        task: { projectId, deletedAt: null, status: { in: OPEN_TASK_STATUSES } },
-      },
-    });
-    if (activeTasks > 0) {
-      throw new BusinessException(
-        'MEMBER_HAS_ACTIVE_TASKS',
-        `Member still has ${activeTasks} unfinished task(s) assigned. Reassign them first`,
-        422,
-        { activeTasks },
-      );
+    const openTaskIds = await this.findOpenAssignedTaskIds(tx, projectId, target.userId);
+    if (openTaskIds.length > 0) {
+      if (!reassign?.reassignTo) {
+        throw new BusinessException(
+          'MEMBER_HAS_ACTIVE_TASKS',
+          `Member still has ${openTaskIds.length} unfinished task(s) assigned. Reassign them first`,
+          422,
+          { activeTasks: openTaskIds.length },
+        );
+      }
+      await this.moveAssignments(tx, projectId, openTaskIds, target.userId, reassign.reassignTo, reassign.actorUserId);
     }
 
     await tx.projectMember.update({
       where: { id: target.id },
       data: { status: 'INACTIVE', leftAt: new Date() },
     });
+  }
+
+  /** Id tugas belum selesai (dan belum dihapus) yang saat ini ditugaskan kepada pengguna di proyek ini. */
+  private async findOpenAssignedTaskIds(tx: Prisma.TransactionClient, projectId: string, userId: string) {
+    const rows = await tx.taskAssignee.findMany({
+      where: {
+        userId,
+        unassignedAt: null,
+        task: { projectId, deletedAt: null, status: { in: OPEN_TASK_STATUSES } },
+      },
+      select: { taskId: true },
+    });
+    return rows.map((r) => r.taskId);
+  }
+
+  /** Memindahkan penugasan dari satu anggota ke anggota lain pada tugas-tugas tertentu. */
+  private async moveAssignments(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+    taskIds: string[],
+    fromUserId: string,
+    toUserId: string,
+    byUserId: string,
+  ) {
+    if (toUserId === fromUserId) {
+      throw new BusinessException('ASSIGNEE_NOT_MEMBER', 'reassignTo must be a different member', 422);
+    }
+    const receiver = await tx.projectMember.findUnique({
+      where: { projectId_userId: { projectId, userId: toUserId } },
+      select: { role: true, status: true },
+    });
+    if (!receiver || receiver.status !== 'ACTIVE') {
+      throw new BusinessException('ASSIGNEE_NOT_MEMBER', 'reassignTo must be an active member of the project', 422);
+    }
+    if (receiver.role === ProjectRole.VIEWER) {
+      throw new BusinessException('ASSIGNEE_NOT_MEMBER', 'Viewers cannot be assigned to tasks', 422);
+    }
+
+    const now = new Date();
+    await tx.taskAssignee.updateMany({
+      where: { taskId: { in: taskIds }, userId: fromUserId, unassignedAt: null },
+      data: { unassignedAt: now },
+    });
+
+    const existing = await tx.taskAssignee.findMany({
+      where: { taskId: { in: taskIds }, userId: toUserId },
+      select: { taskId: true, unassignedAt: true },
+    });
+    const existingByTask = new Map(existing.map((r) => [r.taskId, r]));
+    for (const taskId of taskIds) {
+      const row = existingByTask.get(taskId);
+      if (!row) {
+        await tx.taskAssignee.create({ data: { taskId, userId: toUserId, assignedById: byUserId } });
+      } else if (row.unassignedAt !== null) {
+        await tx.taskAssignee.update({
+          where: { taskId_userId: { taskId, userId: toUserId } },
+          data: { unassignedAt: null, assignedAt: now, assignedById: byUserId },
+        });
+      } // sudah menjadi assignee aktif: tidak ada yang perlu dilakukan
+    }
   }
 
   private async findActiveMember(tx: Prisma.TransactionClient, projectId: string, userId: string) {
