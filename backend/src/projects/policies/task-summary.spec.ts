@@ -36,12 +36,38 @@ describe('summarizeTasks (rumus progres BP-006)', () => {
     assert.equal(summarizeTasks([{ status: 'DONE', count: 5 }]).progressPercent, 100);
   });
 
-  it('membulatkan ke bilangan bulat', () => {
-    const s = summarizeTasks([
+  it('membulatkan ke dua desimal', () => {
+    const one = summarizeTasks([
       { status: 'DONE', count: 1 },
       { status: 'TODO', count: 2 },
     ]);
-    assert.equal(s.progressPercent, 33);
+    assert.equal(one.progressPercent, 33.33);
+    const two = summarizeTasks([
+      { status: 'DONE', count: 2 },
+      { status: 'TODO', count: 1 },
+    ]);
+    assert.equal(two.progressPercent, 66.67);
+  });
+
+  it('contoh resmi BP-006: 2 Todo, 3 In Progress, 1 In Review, 3 Done, 1 Cancelled → 33.33%', () => {
+    const s = summarizeTasks([
+      { status: 'TODO', count: 2 },
+      { status: 'IN_PROGRESS', count: 3 },
+      { status: 'IN_REVIEW', count: 1 },
+      { status: 'DONE', count: 3 },
+      { status: 'CANCELLED', count: 1 },
+    ]);
+    assert.equal(s.total, 10);
+    assert.equal(s.countable, 9);
+    assert.equal(s.progressPercent, 33.33);
+  });
+
+  it('countable = total dikurangi Cancelled', () => {
+    const s = summarizeTasks([
+      { status: 'DONE', count: 2 },
+      { status: 'CANCELLED', count: 3 },
+    ]);
+    assert.equal(s.countable, 2);
   });
 
   it('menjumlahkan beberapa baris dengan status sama', () => {

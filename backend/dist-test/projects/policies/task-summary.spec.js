@@ -35,12 +35,36 @@ const task_summary_1 = require("./task-summary");
     (0, node_test_1.it)('semua Done: 100', () => {
         strict_1.default.equal((0, task_summary_1.summarizeTasks)([{ status: 'DONE', count: 5 }]).progressPercent, 100);
     });
-    (0, node_test_1.it)('membulatkan ke bilangan bulat', () => {
-        const s = (0, task_summary_1.summarizeTasks)([
+    (0, node_test_1.it)('membulatkan ke dua desimal', () => {
+        const one = (0, task_summary_1.summarizeTasks)([
             { status: 'DONE', count: 1 },
             { status: 'TODO', count: 2 },
         ]);
-        strict_1.default.equal(s.progressPercent, 33);
+        strict_1.default.equal(one.progressPercent, 33.33);
+        const two = (0, task_summary_1.summarizeTasks)([
+            { status: 'DONE', count: 2 },
+            { status: 'TODO', count: 1 },
+        ]);
+        strict_1.default.equal(two.progressPercent, 66.67);
+    });
+    (0, node_test_1.it)('contoh resmi BP-006: 2 Todo, 3 In Progress, 1 In Review, 3 Done, 1 Cancelled → 33.33%', () => {
+        const s = (0, task_summary_1.summarizeTasks)([
+            { status: 'TODO', count: 2 },
+            { status: 'IN_PROGRESS', count: 3 },
+            { status: 'IN_REVIEW', count: 1 },
+            { status: 'DONE', count: 3 },
+            { status: 'CANCELLED', count: 1 },
+        ]);
+        strict_1.default.equal(s.total, 10);
+        strict_1.default.equal(s.countable, 9);
+        strict_1.default.equal(s.progressPercent, 33.33);
+    });
+    (0, node_test_1.it)('countable = total dikurangi Cancelled', () => {
+        const s = (0, task_summary_1.summarizeTasks)([
+            { status: 'DONE', count: 2 },
+            { status: 'CANCELLED', count: 3 },
+        ]);
+        strict_1.default.equal(s.countable, 2);
     });
     (0, node_test_1.it)('menjumlahkan beberapa baris dengan status sama', () => {
         const s = (0, task_summary_1.summarizeTasks)([

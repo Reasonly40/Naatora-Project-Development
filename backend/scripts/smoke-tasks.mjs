@@ -162,7 +162,7 @@ async function main() {
   const done = everything.filter((t) => t.status === 'DONE').length;
   const cancelled = everything.filter((t) => t.status === 'CANCELLED').length;
   const countable = everything.length - cancelled;
-  const expected = countable === 0 ? 0 : Math.round((done / countable) * 100);
+  const expected = countable === 0 ? 0 : Math.round((done / countable) * 10000) / 100;
   const detail = (await call('GET', `/projects/${pid}`, as(viewer))).body.data;
   check('total tugas di ringkasan = jumlah di daftar', detail.taskSummary.total === everything.length, `${detail.taskSummary.total} vs ${everything.length}`);
   check('Cancelled tidak dihitung dalam progres', cancelled >= 1 && detail.taskSummary.progressPercent === expected, `${detail.taskSummary.progressPercent}% vs ${expected}%`);

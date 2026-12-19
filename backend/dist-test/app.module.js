@@ -12,12 +12,14 @@ const config_1 = require("@nestjs/config");
 const core_1 = require("@nestjs/core");
 const throttler_1 = require("@nestjs/throttler");
 const auth_module_1 = require("./auth/auth.module");
+const dashboard_module_1 = require("./dashboard/dashboard.module");
 const jwt_auth_guard_1 = require("./auth/guards/jwt-auth.guard");
 const all_exceptions_filter_1 = require("./common/filters/all-exceptions.filter");
 const response_interceptor_1 = require("./common/interceptors/response.interceptor");
 const env_validation_1 = require("./config/env.validation");
 const health_module_1 = require("./health/health.module");
 const prisma_module_1 = require("./prisma/prisma.module");
+const progress_module_1 = require("./progress/progress.module");
 const projects_module_1 = require("./projects/projects.module");
 const tasks_module_1 = require("./tasks/tasks.module");
 const users_module_1 = require("./users/users.module");
@@ -43,6 +45,8 @@ exports.AppModule = AppModule = __decorate([
             users_module_1.UsersModule,
             projects_module_1.ProjectsModule,
             tasks_module_1.TasksModule,
+            progress_module_1.ProgressModule,
+            dashboard_module_1.DashboardModule,
             health_module_1.HealthModule,
         ],
         providers: [

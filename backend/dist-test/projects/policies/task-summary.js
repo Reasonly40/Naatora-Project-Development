@@ -14,7 +14,7 @@ function summarizeTasks(rows) {
     }
     const total = Object.values(byStatus).reduce((sum, n) => sum + n, 0);
     const countable = total - byStatus.CANCELLED;
-    const progressPercent = countable === 0 ? 0 : Math.round((byStatus.DONE / countable) * 100);
-    return { total, byStatus, progressPercent };
+    const progressPercent = countable === 0 ? 0 : Math.round((byStatus.DONE / countable) * 10000) / 100;
+    return { total, byStatus, countable, progressPercent };
 }
 //# sourceMappingURL=task-summary.js.map
